@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta content="width=device-width,initial-scale=1" name="viewport">
+<title>Editor do Fluxo — Ponto, Tag e Vinculação</title>
+<style>
+  :root { font-family: Arial, Helvetica, sans-serif; color:#1f1f1f; background:#eef1f5; }
+  body { margin:0; }
+  .toolbar { position:sticky; top:0; z-index:10; display:flex; gap:10px; align-items:center; padding:12px 18px; background:#17365d; color:white; box-shadow:0 2px 8px #0002; }
+  .toolbar h1 { font-size:16px; margin:0 auto 0 0; }
+  button { border:0; border-radius:6px; padding:9px 13px; font-weight:700; cursor:pointer; }
+  .primary { background:#fff; color:#17365d; }
+  .secondary { background:#dbe8f5; color:#17365d; }
+  main { max-width:1400px; margin:22px auto; background:white; padding:24px; box-shadow:0 4px 18px #0002; border-radius:10px; }
+  .note { padding:12px 14px; background:#eaf2f8; border-left:5px solid #2f75b5; margin-bottom:16px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  th { background:#404040; color:#fff; padding:10px; text-align:left; font-size:12px; }
+  th:nth-child(1){width:23%} th:nth-child(2){width:49%} th:nth-child(3){width:20%} th:nth-child(4){width:8%; text-align:center}
+  td { border:1px solid #d6d6d6; padding:8px; vertical-align:middle; font-size:13px; }
+  td[contenteditable="true"]:focus { outline:2px solid #5b9bd5; background:#fffde7; }
+  .phase-cell { background:var(--phase); color:white; padding:5px; display:flex; align-items:center; gap:7px; }
+  .color-picker { width:34px; min-width:34px; height:30px; padding:0; border:1px solid #ffffffaa; background:transparent; cursor:pointer; }
+  .phase-input { width:100%; min-width:0; font-size:13px; color:white; background:#ffffff12; border:1px solid transparent; border-radius:5px; font-weight:700; padding:7px 8px; box-sizing:border-box; }
+  .phase-input:hover { background:#ffffff20; border-color:#ffffff55; }
+  .phase-input:focus { outline:2px solid #fff; background:#ffffff2b; border-color:#fff; }
+  .phase-input::placeholder { color:#ffffffcc; }
+  .owners, .stage { font-weight:700; }
+  .stage { text-align:center; }
+  .hint { margin-top:14px; font-size:12px; color:#555; }
+  @page { size:A4 landscape; margin:10mm; }
+  @media print {
+    :root { background:white; }
+    .toolbar,.note,.hint,.color-picker { display:none !important; }
+    main { max-width:none; margin:0; padding:0; box-shadow:none; border-radius:0; }
+    table { font-size:10px; }
+    th,td { padding:6px; }
+    .phase-input { color:white; font-size:10px; background:transparent; border:0; padding:0; outline:0; }
+  }
+
+  th:nth-child(1){width:20%}
+  th:nth-child(2){width:43%}
+  th:nth-child(3){width:17%}
+  th:nth-child(4){width:7%; text-align:center}
+  th:nth-child(5){width:13%; text-align:center}
+  .actions-cell { text-align:center; background:#f7f8fa; }
+  .row-actions { display:flex; align-items:center; justify-content:center; gap:5px; flex-wrap:wrap; }
+  .drag-handle {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:30px; height:30px; border-radius:6px; background:#dbe8f5;
+    color:#17365d; font-size:18px; font-weight:700; cursor:grab;
+    user-select:none; border:1px solid #b8cce0;
+  }
+  .drag-handle:active { cursor:grabbing; }
+  .move-btn {
+    min-width:30px; height:30px; padding:0; border:1px solid #b8cce0;
+    background:#fff; color:#17365d; font-size:16px;
+  }
+  .delete-btn {
+    height:30px; padding:0 9px; background:#f4cccc; color:#7a1515;
+    border:1px solid #d99a9a;
+  }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .flow-row.dragging { opacity:.45; }
+  .flow-row.drag-over-top td { border-top:4px solid #2f75b5; }
+  .flow-row.drag-over-bottom td { border-bottom:4px solid #2f75b5; }
+  @media (max-width:850px) {
+    main { margin:8px; padding:10px; overflow-x:auto; }
+    table { min-width:960px; }
+    .toolbar { flex-wrap:wrap; }
+    .toolbar h1 { width:100%; margin-bottom:4px; }
+  }
+  @media print {
+    th:nth-child(5), td:nth-child(5), .actions-cell { display:none !important; }
+    th:nth-child(1){width:23%}
+    th:nth-child(2){width:50%}
+    th:nth-child(3){width:19%}
+    th:nth-child(4){width:8%}
+  }
+
+  /* Coluna de classificação cumulativa */
+  th:nth-child(1){width:27%}
+  th:nth-child(2){width:29%}
+  th:nth-child(3){width:13%}
+  th:nth-child(4){width:6%; text-align:center}
+  th:nth-child(5){width:13%; text-align:center}
+  th:nth-child(6){width:12%; text-align:center}
+  .classification-header { text-align:center; }
+  .classification-cell {
+    background:#f8f9fb;
+    vertical-align:middle;
+    padding:8px 6px;
+  }
+  .class-option {
+    display:flex;
+    align-items:center;
+    gap:6px;
+    margin:4px 0;
+    padding:3px 5px;
+    border-radius:5px;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .class-option:hover { background:#eaf1f8; }
+  .class-check {
+    width:17px;
+    height:17px;
+    accent-color:#2f75b5;
+    cursor:pointer;
+    flex:0 0 auto;
+  }
+  .class-option span {
+    font-size:12px;
+    font-weight:600;
+    color:#333;
+  }
+
+  @media print {
+    th:nth-child(6), td:nth-child(6), .actions-cell { display:none !important; }
+    th:nth-child(1){width:25%}
+    th:nth-child(2){width:35%}
+    th:nth-child(3){width:15%}
+    th:nth-child(4){width:7%}
+    th:nth-child(5){width:18%}
+    .classification-cell {
+      display:table-cell !important;
+      background:#fff !important;
+    }
+    .class-option {
+      display:inline-flex;
+      margin:1px 5px 1px 0;
+      padding:1px 3px;
+    }
+  }
+
+
+  .save-status {
+    position:fixed; right:18px; bottom:18px; z-index:30;
+    max-width:420px; padding:10px 14px; border-radius:8px;
+    background:#17365d; color:#fff; box-shadow:0 4px 16px #0003;
+    font-size:13px; opacity:0; transform:translateY(8px);
+    pointer-events:none; transition:opacity .2s ease, transform .2s ease;
+  }
+  .save-status.visible { opacity:1; transform:translateY(0); }
+  .save-status.error { background:#8b1e1e; }
+  .save-status.success { background:#256029; }
+  @media (max-width:1050px) {
+    .toolbar { flex-wrap:wrap; }
+    .toolbar h1 { width:100%; margin-bottom:2px; }
+  }
+  @media print { .save-status { display:none !important; } }
+
+  @media print {
+    th:nth-child(5), td:nth-child(5) { display:table-cell !important; }
+    th:nth-child(6), td:nth-child(6), .actions-cell { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<datalist id="phaseSuggestions"><option value="Triagem inicial"></option><option value="Validação inicial"></option><option value="Preparação da minuta"></option><option value="Publicação e configuração"></option><option value="Inscrições e prova"></option><option value="Entrevistas e resultado"></option><option value="Cadastro e aproveitamento"></option><option value="Retificações, assinaturas e exceções"></option></datalist>
+<div class="toolbar"><h1>Editor do Fluxo do Processo Seletivo</h1><button class="secondary" onclick="addRow()" type="button">Adicionar etapa</button><button class="secondary" disabled="disabled" id="undoDeleteBtn" onclick="undoDelete()" type="button">Desfazer exclusão</button><button class="secondary" onclick="saveState(true)" type="button">Salvar alterações</button><button class="secondary" onclick="downloadEditableVersion()" type="button">Baixar versão editável</button><button class="primary" onclick="exportPdf()" type="button">Salvar PDF</button></div>
+<main>
+<div class="note"><strong>Como editar: </strong>clique nos textos para alterá-los; digite livremente o nome da fase ou escolha uma sugestão e ajuste a cor; marque livremente Ponto, Tag e/ou Vinculação; arraste a alça ↕ para reposicionar a etapa; ou utilize as setas. As alterações são salvas automaticamente neste navegador. Para guardar, compartilhar ou substituir o arquivo no SharePoint, use “Baixar versão editável”.</div>
+<table id="flowTable">
+<thead><tr><th>Fase</th><th>Atividade</th><th>Responsável(is)</th><th>Etapa</th><th class="classification-header">Classificação</th><th>Ações</th></tr></thead>
+<tbody>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#5b6573">
+        <input class="color-picker" type="color" value="#5b6573" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Triagem inicial" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Triagem dos processos</td>
+      <td contenteditable="true" class="owners">Vini</td>
+      <td contenteditable="true" class="stage">-1</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#1f4e78">
+        <input class="color-picker" type="color" value="#1f4e78" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Validação inicial" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Tag e ponto de controle - análise de abertura do processo seletivo</td>
+      <td contenteditable="true" class="owners">Sandra, Kátia</td>
+      <td contenteditable="true" class="stage">00</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#5b9bd5">
+        <input class="color-picker" type="color" value="#5b9bd5" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Preparação da minuta" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Redigir minuta do Edital de Abertura</td>
+      <td contenteditable="true" class="owners">Ana</td>
+      <td contenteditable="true" class="stage">01</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#5b9bd5">
+        <input class="color-picker" type="color" value="#5b9bd5" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Preparação da minuta" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Edição da Minuta no Athos</td>
+      <td contenteditable="true" class="owners">Kátia</td>
+      <td contenteditable="true" class="stage">01</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#5b9bd5">
+        <input class="color-picker" type="color" value="#5b9bd5" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Preparação da minuta" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Encaminhar minuta para aprovação da unidade</td>
+      <td contenteditable="true" class="owners">Ana</td>
+      <td contenteditable="true" class="stage">02</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#2f75b5">
+        <input class="color-picker" type="color" value="#2f75b5" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Publicação e configuração" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Ajustar e publicar o Edital de Abertura</td>
+      <td contenteditable="true" class="owners">Ana</td>
+      <td contenteditable="true" class="stage">08</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#2f75b5">
+        <input class="color-picker" type="color" value="#2f75b5" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Publicação e configuração" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Configurar prova, edital e inscrições</td>
+      <td contenteditable="true" class="owners">Mário</td>
+      <td contenteditable="true" class="stage">09</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c0504d">
+        <input class="color-picker" type="color" value="#c0504d" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Retificações" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Retificações, pepinos e assinaturas</td>
+      <td contenteditable="true" class="owners">Ana e João</td>
+      <td contenteditable="true" class="stage">S/N</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c69214">
+        <input class="color-picker" type="color" value="#c69214" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Inscrições e prova" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Aguardar o término das inscrições</td>
+      <td contenteditable="true" class="owners">Vini</td>
+      <td contenteditable="true" class="stage">12</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c69214">
+        <input class="color-picker" type="color" value="#c69214" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Inscrições e prova" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Elaborar relatório de candidatos inscritos</td>
+      <td contenteditable="true" class="owners">Vini, Mi</td>
+      <td contenteditable="true" class="stage">13</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c69214">
+        <input class="color-picker" type="color" value="#c69214" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Inscrições e prova" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Criar aplicação presencial ou online e publicar Edital de Ensalamento</td>
+      <td contenteditable="true" class="owners">Ray</td>
+      <td contenteditable="true" class="stage">14</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c69214">
+        <input class="color-picker" type="color" value="#c69214" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Inscrições e prova" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Encaminhar e-mails aos candidatos</td>
+      <td contenteditable="true" class="owners">Mário</td>
+      <td contenteditable="true" class="stage">15</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#8064a2">
+        <input class="color-picker" type="color" value="#8064a2" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Entrevistas e resultado" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Convocar candidatos para entrevistas</td>
+      <td contenteditable="true" class="owners">Amanda</td>
+      <td contenteditable="true" class="stage">18</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#8064a2">
+        <input class="color-picker" type="color" value="#8064a2" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Entrevistas e resultado" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Redigir Edital de Classificação Final</td>
+      <td contenteditable="true" class="owners">Igor, Paty</td>
+      <td contenteditable="true" class="stage">21</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#70ad47">
+        <input class="color-picker" type="color" value="#70ad47" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Cadastro e aproveitamento" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Cadastrar aprovados no Hércules</td>
+      <td contenteditable="true" class="owners">Amanda, Ray, Vini</td>
+      <td contenteditable="true" class="stage">26</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto" checked="">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#70ad47">
+        <input class="color-picker" type="color" value="#70ad47" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Cadastro e aproveitamento" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Processar aproveitamentos</td>
+      <td contenteditable="true" class="owners">Kalleb</td>
+      <td contenteditable="true" class="stage">27</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag" checked="">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr>
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:#c45c5a">
+        <input class="color-picker" type="color" value="#c45c5a" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="Assinaturas e exceções" placeholder="Digite a fase" title="Digite ou escolha o nome da fase">
+      </td>
+      <td contenteditable="true" class="activity">Pepinos, informações para o Heitor, assinatura dos blocos</td>
+      <td contenteditable="true" class="owners">João</td>
+      <td contenteditable="true" class="stage">--</td>
+      
+    
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto">
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag">
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação" checked="">
+        <span>Vinculação</span>
+      </label>
+    </td>
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>
+    </tr></tbody>
+</table>
+<div class="hint">As opções Ponto, Tag e Vinculação podem ser combinadas livremente e alteradas posteriormente. O PDF contém a versão atual do fluxo, incluindo as classificações marcadas.</div>
+</main>
+<div aria-live="polite" class="save-status" id="saveStatus" role="status">Pronto para editar.</div><script>
+const defaultColors = {
+  'Triagem inicial': '#5B6573',
+  'Validação inicial': '#1F4E78',
+  'Preparação da minuta': '#5B9BD5',
+  'Publicação e configuração': '#2F75B5',
+  'Inscrições e prova': '#C69214',
+  'Entrevistas e resultado': '#8064A2',
+  'Cadastro e aproveitamento': '#70AD47',
+  'Retificações, assinaturas e exceções': '#C0504D'
+};
+
+const STORAGE_KEY = 'tjpr_fluxo_processo_seletivo_v4_fase_editavel';
+let deletedRows = [];
+let draggedRow = null;
+let autosaveTimer = null;
+let statusTimer = null;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function showStatus(message, type = '') {
+  const box = document.getElementById('saveStatus');
+  if (!box) return;
+  box.textContent = message;
+  box.className = `save-status visible ${type}`.trim();
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => box.classList.remove('visible'), 3200);
+}
+
+
+function classificationControls(selected = []) {
+  const checked = new Set(selected || []);
+  return `
+    <td class="classification-cell">
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Ponto"${checked.has('Ponto') ? ' checked' : ''}>
+        <span>Ponto</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Tag"${checked.has('Tag') ? ' checked' : ''}>
+        <span>Tag</span>
+      </label>
+      <label class="class-option">
+        <input type="checkbox" class="class-check" value="Vinculação"${checked.has('Vinculação') ? ' checked' : ''}>
+        <span>Vinculação</span>
+      </label>
+    </td>`;
+}
+
+function actionControls(classifications = []) {
+  return `
+    ${classificationControls(classifications)}
+    <td class="actions-cell">
+      <div class="row-actions">
+        <span class="drag-handle" draggable="true" title="Arraste para mudar a posição" aria-label="Arrastar etapa">↕</span>
+        <button type="button" class="move-btn" onclick="moveRow(this,-1)" title="Mover para cima" aria-label="Mover para cima">↑</button>
+        <button type="button" class="move-btn" onclick="moveRow(this,1)" title="Mover para baixo" aria-label="Mover para baixo">↓</button>
+        <button type="button" class="delete-btn" onclick="deleteRow(this)" title="Excluir etapa">Excluir</button>
+      </div>
+    </td>`;
+}
+
+function rowMarkup(item = {}) {
+  const phase = item.phase || 'Triagem inicial';
+  const color = item.color || defaultColors[phase] || '#5B6573';
+  return `
+    <tr class="flow-row">
+      <td class="phase-cell" style="--phase:${escapeHtml(color)}">
+        <input class="color-picker" type="color" value="${escapeHtml(color)}" title="Alterar cor desta etapa">
+        <input class="phase-input" list="phaseSuggestions" type="text" value="${escapeHtml(phase)}" placeholder="Digite a fase" title="Digite ou escolha o nome da fase"/>
+      </td>
+      <td contenteditable="true" class="activity">${escapeHtml(item.activity ?? 'Nova atividade')}</td>
+      <td contenteditable="true" class="owners">${escapeHtml(item.owners ?? 'Responsável')}</td>
+      <td contenteditable="true" class="stage">${escapeHtml(item.stage ?? '--')}</td>
+      ${actionControls(item.classifications || [])}
+    </tr>`;
+}
+
+function rowState(row) {
+  return {
+    phase: row.querySelector('.phase-input')?.value.trim() || 'Triagem inicial',
+    color: row.querySelector('.color-picker')?.value || '#5B6573',
+    activity: row.querySelector('.activity')?.textContent.trim() || '',
+    owners: row.querySelector('.owners')?.textContent.trim() || '',
+    stage: row.querySelector('.stage')?.textContent.trim() || '',
+    classifications: Array.from(row.querySelectorAll('.class-check:checked')).map(input => input.value)
+  };
+}
+
+function collectState() {
+  return {
+    version: 4,
+    savedAt: new Date().toISOString(),
+    rows: Array.from(document.querySelectorAll('#flowTable tbody tr')).map(rowState)
+  };
+}
+
+function applyState(state) {
+  if (!state || !Array.isArray(state.rows) || !state.rows.length) return false;
+  const tbody = document.querySelector('#flowTable tbody');
+  tbody.innerHTML = state.rows.map(rowMarkup).join('');
+  tbody.querySelectorAll('tr').forEach(wireRow);
+  deletedRows = [];
+  document.getElementById('undoDeleteBtn').disabled = true;
+  updateControls(false);
+  return true;
+}
+
+function saveState(notify = false) {
+  const state = collectState();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (notify) {
+      const time = new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+      showStatus(`Alterações salvas neste navegador às ${time}.`, 'success');
+    }
+    return true;
+  } catch (error) {
+    if (notify) showStatus('O navegador bloqueou o salvamento local. Use “Baixar versão editável”.', 'error');
+    return false;
+  }
+}
+
+function scheduleAutosave() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => saveState(false), 250);
+}
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const state = JSON.parse(raw);
+    const restored = applyState(state);
+    if (restored) showStatus('Últimas alterações recuperadas automaticamente.', 'success');
+    return restored;
+  } catch (error) {
+    return false;
+  }
+}
+
+function wireRow(row) {
+  if (row.dataset.wired === 'true') return;
+  row.dataset.wired = 'true';
+  row.classList.add('flow-row');
+
+  const picker = row.querySelector('.color-picker');
+  const phaseCell = row.querySelector('.phase-cell');
+  const phaseInput = row.querySelector('.phase-input');
+  const handle = row.querySelector('.drag-handle');
+
+  picker?.addEventListener('input', () => {
+    phaseCell.style.setProperty('--phase', picker.value);
+    scheduleAutosave();
+  });
+
+  const applySuggestedPhaseColor = () => {
+    const phaseName = phaseInput?.value.trim() || '';
+    if (defaultColors[phaseName]) {
+      picker.value = defaultColors[phaseName];
+      phaseCell.style.setProperty('--phase', picker.value);
+    }
+    scheduleAutosave();
+  };
+
+  phaseInput?.addEventListener('input', () => {
+    const phaseName = phaseInput.value.trim();
+    if (defaultColors[phaseName]) {
+      picker.value = defaultColors[phaseName];
+      phaseCell.style.setProperty('--phase', picker.value);
+    }
+    scheduleAutosave();
+  });
+  phaseInput?.addEventListener('change', applySuggestedPhaseColor);
+  phaseInput?.addEventListener('blur', applySuggestedPhaseColor);
+
+  handle?.addEventListener('dragstart', event => {
+    draggedRow = row;
+    row.classList.add('dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', row.rowIndex.toString());
+  });
+
+  handle?.addEventListener('dragend', () => {
+    row.classList.remove('dragging');
+    clearDragIndicators();
+    draggedRow = null;
+  });
+
+  row.addEventListener('dragover', event => {
+    if (!draggedRow || draggedRow === row) return;
+    event.preventDefault();
+    const rect = row.getBoundingClientRect();
+    const before = event.clientY < rect.top + rect.height / 2;
+    clearDragIndicators();
+    row.classList.add(before ? 'drag-over-top' : 'drag-over-bottom');
+    event.dataTransfer.dropEffect = 'move';
+  });
+
+  row.addEventListener('drop', event => {
+    if (!draggedRow || draggedRow === row) return;
+    event.preventDefault();
+    const rect = row.getBoundingClientRect();
+    const before = event.clientY < rect.top + rect.height / 2;
+    const tbody = row.parentElement;
+    tbody.insertBefore(draggedRow, before ? row : row.nextSibling);
+    clearDragIndicators();
+    updateControls();
+  });
+}
+
+function clearDragIndicators() {
+  document.querySelectorAll('.drag-over-top,.drag-over-bottom')
+    .forEach(row => row.classList.remove('drag-over-top', 'drag-over-bottom'));
+}
+
+function addRow() {
+  const tbody = document.querySelector('#flowTable tbody');
+  const wrapper = document.createElement('tbody');
+  wrapper.innerHTML = rowMarkup();
+  const row = wrapper.firstElementChild;
+  tbody.appendChild(row);
+  wireRow(row);
+  row.querySelector('.activity').focus();
+  updateControls();
+}
+
+function deleteRow(button) {
+  const row = button.closest('tr');
+  const tbody = row.parentElement;
+  const index = Array.from(tbody.children).indexOf(row);
+  deletedRows.push({ state: rowState(row), index });
+  row.remove();
+  document.getElementById('undoDeleteBtn').disabled = false;
+  updateControls();
+}
+
+function undoDelete() {
+  const item = deletedRows.pop();
+  if (!item) return;
+  const tbody = document.querySelector('#flowTable tbody');
+  const wrapper = document.createElement('tbody');
+  wrapper.innerHTML = rowMarkup(item.state);
+  const row = wrapper.firstElementChild;
+  const reference = tbody.children[item.index] || null;
+  tbody.insertBefore(row, reference);
+  wireRow(row);
+  document.getElementById('undoDeleteBtn').disabled = deletedRows.length === 0;
+  updateControls();
+}
+
+function moveRow(button, direction) {
+  const row = button.closest('tr');
+  const tbody = row.parentElement;
+  if (direction < 0 && row.previousElementSibling) {
+    tbody.insertBefore(row, row.previousElementSibling);
+  } else if (direction > 0 && row.nextElementSibling) {
+    tbody.insertBefore(row.nextElementSibling, row);
+  }
+  updateControls();
+}
+
+function updateControls(autosave = true) {
+  const rows = Array.from(document.querySelectorAll('#flowTable tbody tr'));
+  rows.forEach((row, index) => {
+    row.dataset.row = index;
+    const buttons = row.querySelectorAll('.move-btn');
+    if (buttons.length >= 2) {
+      buttons[0].disabled = index === 0;
+      buttons[1].disabled = index === rows.length - 1;
+    }
+  });
+  if (autosave) scheduleAutosave();
+}
+
+function downloadBlob(content, filename, mimeType) {
+  const blob = new Blob([content], {type: mimeType});
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function downloadEditableVersion() {
+  saveState(false);
+  const state = collectState();
+  const clone = document.documentElement.cloneNode(true);
+  const cloneTbody = clone.querySelector('#flowTable tbody');
+  cloneTbody.innerHTML = state.rows.map(rowMarkup).join('');
+  clone.querySelectorAll('[data-wired]').forEach(element => element.removeAttribute('data-wired'));
+  const status = clone.querySelector('#saveStatus');
+  if (status) {
+    status.textContent = 'Pronto para editar.';
+    status.className = 'save-status';
+  }
+  const date = new Date().toISOString().slice(0, 10);
+  const documentText = '<!DOCTYPE html>\n' + clone.outerHTML;
+  downloadBlob(documentText, `editor_fluxo_processo_seletivo_${date}.html`, 'text/html;charset=utf-8');
+  showStatus('Versão editável baixada com todas as alterações e classificações.', 'success');
+}
+
+function printRowsMarkup(rows) {
+  return rows.map(item => {
+    const classes = item.classifications?.length ? item.classifications.join(' • ') : '—';
+    return `
+      <tr>
+        <td class="phase" style="background:${escapeHtml(item.color)}">${escapeHtml(item.phase)}</td>
+        <td>${escapeHtml(item.activity)}</td>
+        <td class="owners">${escapeHtml(item.owners)}</td>
+        <td class="stage">${escapeHtml(item.stage)}</td>
+        <td class="classification">${escapeHtml(classes)}</td>
+      </tr>`;
+  }).join('');
+}
+
+function buildPrintDocument(state) {
+  const generated = new Date().toLocaleString('pt-BR');
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fluxo do Processo Seletivo</title>
+<style>
+  @page { size:A4 landscape; margin:10mm; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; color:#1f1f1f; }
+  h1 { margin:0 0 4px; font-size:19px; color:#17365d; }
+  .meta { margin:0 0 12px; font-size:10px; color:#555; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  th { background:#404040; color:white; padding:7px; font-size:10px; text-align:left; }
+  td { border:1px solid #cfcfcf; padding:6px; font-size:9.5px; vertical-align:middle; overflow-wrap:anywhere; }
+  th:nth-child(1), td:nth-child(1) { width:25%; }
+  th:nth-child(2), td:nth-child(2) { width:35%; }
+  th:nth-child(3), td:nth-child(3) { width:15%; }
+  th:nth-child(4), td:nth-child(4) { width:7%; text-align:center; }
+  th:nth-child(5), td:nth-child(5) { width:18%; }
+  td.phase { color:white; font-weight:700; }
+  td.owners, td.stage { font-weight:700; }
+  td.classification { font-weight:700; color:#17365d; }
+  @media print { body { print-color-adjust:exact; -webkit-print-color-adjust:exact; } }
+</style>
+</head>
+<body>
+  <h1>Fluxo do Processo Seletivo</h1>
+  <p class="meta">Versão gerada em ${escapeHtml(generated)}.</p>
+  <table>
+    <thead><tr><th>Fase</th><th>Atividade</th><th>Responsável(is)</th><th>Etapa</th><th>Classificação</th></tr></thead>
+    <tbody>${printRowsMarkup(state.rows)}</tbody>
+  </table>
+<script>
+  window.addEventListener('load', () => setTimeout(() => window.print(), 250));
+  window.addEventListener('afterprint', () => window.close());
+<\/script>
+</body>
+</html>`;
+}
+
+function exportPdf() {
+  saveState(false);
+  const printWindow = window.open('', '_blank', 'width=1250,height=850');
+  if (!printWindow) {
+    showStatus('O navegador bloqueou a janela de impressão. Autorize pop-ups e tente novamente.', 'error');
+    setTimeout(() => window.print(), 50);
+    return;
+  }
+  printWindow.document.open();
+  printWindow.document.write(buildPrintDocument(collectState()));
+  printWindow.document.close();
+  printWindow.focus();
+  showStatus('A janela de impressão foi aberta. Escolha “Salvar como PDF”.', 'success');
+}
+
+document.addEventListener('input', event => {
+  if (event.target.closest('#flowTable')) scheduleAutosave();
+}, true);
+
+document.addEventListener('change', event => {
+  if (event.target.closest('#flowTable')) scheduleAutosave();
+}, true);
+
+document.querySelectorAll('#flowTable tbody tr').forEach(wireRow);
+updateControls(false);
+loadSavedState();
+</script>
+</body></html>
