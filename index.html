@@ -159,7 +159,7 @@
 <datalist id="phaseSuggestions"><option value="Triagem inicial"></option><option value="Validação inicial"></option><option value="Preparação da minuta"></option><option value="Publicação e configuração"></option><option value="Inscrições e prova"></option><option value="Entrevistas e resultado"></option><option value="Cadastro e aproveitamento"></option><option value="Retificações, assinaturas e exceções"></option></datalist>
 <div class="toolbar"><h1>Editor do Fluxo do Processo Seletivo</h1><button class="secondary" onclick="addRow()" type="button">Adicionar etapa</button><button class="secondary" disabled="" id="undoDeleteBtn" onclick="undoDelete()" type="button">Desfazer exclusão</button><button class="secondary" onclick="saveState(true)" type="button">Salvar alterações</button><button class="secondary" onclick="downloadEditableVersion()" type="button">Baixar versão editável</button><button class="primary" onclick="exportPdf()" type="button">Salvar PDF</button></div>
 <main>
-<div class="note"><strong>Como editar: </strong>clique nos textos para alterá-los; digite livremente o nome da fase ou escolha uma sugestão e ajuste a cor; marque livremente Ponto, Tag e/ou Vinculação; arraste a alça ↕ para reposicionar a etapa; ou utilize as setas. As alterações são salvas automaticamente neste navegador. Para guardar, compartilhar ou substituir o arquivo no SharePoint, use “Baixar versão editável”.</div>
+<div class="note"><strong>Como editar: </strong>clique nos textos para alterá-los; digite livremente o nome da fase ou escolha uma sugestão e ajuste a cor; marque livremente Ponto, Tag e/ou Vinculação; arraste a alça ↕ para reposicionar a etapa; ou utilize as setas. As alterações são salvas automaticamente e ficam visíveis para todos que acessarem a página. Para guardar, compartilhar ou substituir o arquivo no SharePoint, use “Baixar versão editável”.</div>
 <table id="flowTable">
 <thead><tr><th>Fase</th><th>Atividade</th><th>Responsável(is)</th><th>Etapa</th><th class="classification-header">Classificação</th><th>Ações</th></tr></thead>
 <tbody>
@@ -727,7 +727,42 @@
 </table>
 <div class="hint">As opções Ponto, Tag e Vinculação podem ser combinadas livremente e alteradas posteriormente. O PDF contém a versão atual do fluxo, incluindo as classificações marcadas.</div>
 </main>
-<div aria-live="polite" class="save-status" id="saveStatus" role="status">Pronto para editar.</div><script>
+<div aria-live="polite" class="save-status" id="saveStatus" role="status">Pronto para editar.</div>
+
+<!-- ===== Supabase: SDK + configuração =====
+     Antes de usar, crie a tabela no SQL Editor do seu projeto Supabase:
+
+     create table fluxo_estado (
+       id text primary key,
+       data jsonb not null,
+       updated_at timestamptz default now()
+     );
+
+     alter table fluxo_estado enable row level security;
+
+     create policy "Leitura publica" on fluxo_estado
+       for select using (true);
+
+     create policy "Escrita publica" on fluxo_estado
+       for insert with check (true);
+
+     create policy "Atualizacao publica" on fluxo_estado
+       for update using (true);
+
+     (isso libera leitura e escrita para qualquer pessoa com o link, igual ao
+     comportamento atual da ferramenta; se quiser restringir quem edita, dá
+     para trocar essas policies por regras com Supabase Auth depois)
+-->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+  const SUPABASE_URL = "https://xmuduqgwwplrtnfbfgtf.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_O3f7DXw4K3DYf34k3QaF6w_ZJgpwExw";
+  const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const FLUXO_ROW_ID = 'estado';
+</script>
+<!-- ===== fim da configuração do Supabase ===== -->
+
+<script>
 const defaultColors = {
   'Triagem inicial': '#5B6573',
   'Validação inicial': '#1F4E78',
@@ -842,36 +877,62 @@ function applyState(state) {
   return true;
 }
 
-function saveState(notify = false) {
+async function saveState(notify = false) {
   const state = collectState();
   try {
+    // guarda uma cópia local como cache/fallback offline
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const { error } = await supabaseClient
+      .from('fluxo_estado')
+      .upsert({ id: FLUXO_ROW_ID, data: state, updated_at: new Date().toISOString() });
+    if (error) throw error;
     if (notify) {
       const time = new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
-      showStatus(`Alterações salvas neste navegador às ${time}.`, 'success');
+      showStatus(`Alterações salvas para todos às ${time}.`, 'success');
     }
     return true;
   } catch (error) {
-    if (notify) showStatus('O navegador bloqueou o salvamento local. Use “Baixar versão editável”.', 'error');
+    console.error('Falha ao salvar no Supabase:', error);
+    if (notify) showStatus('Não foi possível salvar na nuvem. As alterações ficaram só neste navegador.', 'error');
     return false;
   }
 }
 
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => saveState(false), 250);
+  autosaveTimer = setTimeout(() => saveState(false), 1000);
 }
 
-function loadSavedState() {
+async function loadSavedState() {
   try {
+    const { data: row, error } = await supabaseClient
+      .from('fluxo_estado')
+      .select('data')
+      .eq('id', FLUXO_ROW_ID)
+      .maybeSingle();
+    if (error) throw error;
+    if (row && row.data) {
+      const restored = applyState(row.data);
+      if (restored) showStatus('Versão mais recente carregada da nuvem.', 'success');
+      return restored;
+    }
+    // nenhum dado salvo ainda na nuvem: tenta o cache local (ex.: sem internet)
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return false;
-    const state = JSON.parse(raw);
-    const restored = applyState(state);
-    if (restored) showStatus('Últimas alterações recuperadas automaticamente.', 'success');
+    const restored = applyState(JSON.parse(raw));
+    if (restored) showStatus('Sem conexão com a nuvem — mostrando última cópia local.', 'error');
     return restored;
   } catch (error) {
-    return false;
+    console.error('Falha ao carregar do Supabase:', error);
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const restored = applyState(JSON.parse(raw));
+      if (restored) showStatus('Sem conexão com a nuvem — mostrando última cópia local.', 'error');
+      return restored;
+    } catch (_) {
+      return false;
+    }
   }
 }
 
